@@ -1,0 +1,25 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "lacvn.progress-linker",
+	"name": "Progress Linker",
+	"version": "v1.0.2",
+	"developer": "LacVN",
+	"description": "Links normal-mode progress across named Geometry Dash level pairs. Intended to support gameplay; do not use it to cheat or gain an unfair advantage. Use responsibly.",
+	"settings": {
+		"ask-before-sync": {
+			"name": "Ask before syncing",
+			"description": "Ask when exiting a linked level. Turn off to sync automatically.",
+			"type": "bool",
+			"default": false
+		}
+	},
+	"dependencies": {
+		"geode.node-ids": ">=v1.23.3"
+	}
+}
