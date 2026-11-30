@@ -38,6 +38,18 @@ struct LinkedLevelPair {
     int secondId = 0;
 };
 
+struct LinkFormDraft {
+    std::string name;
+    std::string firstId;
+    std::string secondId;
+    int selectedIndex = -1;
+};
+
+LinkFormDraft& linkFormDraft() {
+    static LinkFormDraft draft;
+    return draft;
+}
+
 std::vector<LinkedLevelPair> loadLinkedPairs() {
     auto mod = Mod::get();
     std::vector<LinkedLevelPair> pairs;
@@ -101,6 +113,44 @@ std::string lowercase(std::string text) {
         return static_cast<char>(std::tolower(ch));
     });
     return text;
+}
+
+std::string normalizedLevelName(std::string const& name) {
+    std::string normalized;
+    for (unsigned char ch : name) {
+        if (std::isalnum(ch) || ch >= 0x80) {
+            normalized.push_back(static_cast<char>(std::tolower(ch)));
+        }
+    }
+    return normalized;
+}
+
+bool levelNamesDifferSignificantly(std::string const& first, std::string const& second) {
+    auto left = normalizedLevelName(first);
+    auto right = normalizedLevelName(second);
+    if (left.empty() || right.empty()) return false;
+
+    std::vector<size_t> previous(right.size() + 1);
+    std::vector<size_t> current(right.size() + 1);
+    for (size_t column = 0; column <= right.size(); column++) {
+        previous[column] = column;
+    }
+
+    for (size_t row = 1; row <= left.size(); row++) {
+        current[0] = row;
+        for (size_t column = 1; column <= right.size(); column++) {
+            auto substitutionCost = left[row - 1] == right[column - 1] ? 0u : 1u;
+            current[column] = std::min({
+                previous[column] + 1,
+                current[column - 1] + 1,
+                previous[column - 1] + substitutionCost
+            });
+        }
+        std::swap(previous, current);
+    }
+
+    auto longestName = std::max(left.size(), right.size());
+    return previous[right.size()] * 100 > longestName * 40;
 }
 
 std::string shortPairName(std::string const& name) {
@@ -176,11 +226,40 @@ protected:
     CCMenuItemSpriteExtra* m_autoModeButton = nullptr;
     int m_selectedIndex = -1;
     int m_suggestedOriginalId = 0;
+    int m_firstResolvedId = 0;
+    int m_secondResolvedId = 0;
+    std::string m_firstLevelName;
+    std::string m_secondLevelName;
     std::string m_firstSearchKey;
     std::string m_secondSearchKey;
+    bool m_pendingSave = false;
+    bool m_confirmationOpen = false;
 
     ~LinkProgressPopup() override {
         this->clearLevelManagerDelegate();
+    }
+
+    void rememberFormDraft() {
+        auto& draft = linkFormDraft();
+        draft.name = m_nameInput ? m_nameInput->getString() : "";
+        draft.firstId = m_firstInput ? m_firstInput->getString() : "";
+        draft.secondId = m_secondInput ? m_secondInput->getString() : "";
+        draft.selectedIndex = m_selectedIndex;
+    }
+
+    void restoreFormDraft() {
+        auto& draft = linkFormDraft();
+        m_nameInput->setString(draft.name);
+        m_firstInput->setString(draft.firstId);
+        m_secondInput->setString(draft.secondId);
+
+        auto const& pairs = linkedPairs();
+        if (draft.selectedIndex >= 0 &&
+            static_cast<size_t>(draft.selectedIndex) < pairs.size()) {
+            m_selectedIndex = draft.selectedIndex;
+        } else {
+            m_selectedIndex = -1;
+        }
     }
 
     void clearLevelManagerDelegate() {
@@ -257,6 +336,58 @@ protected:
         if (first) this->showOriginalSuggestion(originalLevelId);
     }
 
+    void setResolvedLevel(bool first, int id, std::string const& name) {
+        auto& resolvedId = first ? m_firstResolvedId : m_secondResolvedId;
+        auto& levelName = first ? m_firstLevelName : m_secondLevelName;
+        resolvedId = id;
+        levelName = name;
+    }
+
+    bool hasResolvedLevelNames(int firstId, int secondId) const {
+        return m_firstResolvedId == firstId && m_secondResolvedId == secondId;
+    }
+
+    void savePair(std::string const& name, int firstId, int secondId) {
+        auto& pairs = linkedPairs();
+        LinkedLevelPair pair{ name, firstId, secondId };
+        if (m_selectedIndex >= 0 && static_cast<size_t>(m_selectedIndex) < pairs.size()) {
+            pairs[static_cast<size_t>(m_selectedIndex)] = std::move(pair);
+        } else {
+            pairs.push_back(std::move(pair));
+            m_selectedIndex = static_cast<int>(pairs.size()) - 1;
+        }
+        saveLinkedPairs();
+        m_deleteButton->setEnabled(true);
+        this->refreshPairList();
+        Notification::create("Level pair saved!", NotificationIcon::Success)->show();
+    }
+
+    void continuePendingSave() {
+        if (!m_pendingSave) return;
+
+        int firstId = 0;
+        int secondId = 0;
+        if (!parseLevelId(m_firstInput->getString(), firstId) ||
+            !parseLevelId(m_secondInput->getString(), secondId)) {
+            m_pendingSave = false;
+            return;
+        }
+        if (!this->hasResolvedLevelNames(firstId, secondId)) return;
+
+        m_pendingSave = false;
+        this->onSave(nullptr);
+    }
+
+    void cancelPendingSave() {
+        if (!m_pendingSave) return;
+        m_pendingSave = false;
+        FLAlertLayer::create(
+            "Could Not Verify Levels",
+            "The level names could not be checked. Make sure both level lookups finish, then try saving again.",
+            "OK"
+        )->show();
+    }
+
     void refreshSyncModeButtons() {
         if (m_askModeButton) {
             m_askModeButton->removeFromParentAndCleanup(true);
@@ -319,6 +450,11 @@ protected:
     void clearForm() {
         m_selectedIndex = -1;
         this->clearOriginalSuggestion();
+        m_firstResolvedId = 0;
+        m_secondResolvedId = 0;
+        m_firstLevelName.clear();
+        m_secondLevelName.clear();
+        m_pendingSave = false;
         m_nameInput->setString("");
         m_firstInput->setString("");
         m_secondInput->setString("");
@@ -416,22 +552,29 @@ protected:
         auto input = first ? m_firstInput : m_secondInput;
         auto info = first ? m_firstInfo : m_secondInfo;
         auto& requestKey = first ? m_firstSearchKey : m_secondSearchKey;
+        auto& resolvedId = first ? m_firstResolvedId : m_secondResolvedId;
+        auto& levelName = first ? m_firstLevelName : m_secondLevelName;
         requestKey.clear();
+        resolvedId = 0;
+        levelName.clear();
         if (first) this->clearOriginalSuggestion();
 
         int id = 0;
         if (!input || !parseLevelId(input->getString(), id)) {
             if (info) info->setText("Enter a valid level ID");
+            this->cancelPendingSave();
             return;
         }
 
         auto manager = GameLevelManager::get();
         if (!manager) {
             if (info) info->setText("Level lookup is unavailable");
+            this->cancelPendingSave();
             return;
         }
 
         if (auto level = manager->getSavedLevel(id)) {
+            this->setResolvedLevel(first, id, level->m_levelName);
             this->showLevelInfo(
                 first,
                 fmt::format("{} by {}", level->m_levelName, level->m_creatorName),
@@ -446,6 +589,7 @@ protected:
         );
         if (!search) {
             if (info) info->setText("Could not search for this level");
+            this->cancelPendingSave();
             return;
         }
 
@@ -482,13 +626,16 @@ protected:
         }
 
         if (foundLevel) {
+            this->setResolvedLevel(first, expectedID, foundLevel->m_levelName);
             this->showLevelInfo(
                 first,
                 fmt::format("{} by {}", foundLevel->m_levelName, foundLevel->m_creatorName),
                 first ? foundLevel->m_originalLevel.value() : 0
             );
+            this->continuePendingSave();
         } else if (info) {
             info->setText("Level not found");
+            this->cancelPendingSave();
         }
     }
 
@@ -498,10 +645,12 @@ protected:
         if (receivedKey == m_firstSearchKey) {
             m_firstSearchKey.clear();
             if (m_firstInfo) m_firstInfo->setText("Could not load level");
+            this->cancelPendingSave();
         }
         if (receivedKey == m_secondSearchKey) {
             m_secondSearchKey.clear();
             if (m_secondInfo) m_secondInfo->setText("Could not load level");
+            this->cancelPendingSave();
         }
     }
 
@@ -564,18 +713,26 @@ protected:
         m_pairList->m_contentLayer->setLayout(ScrollLayer::createDefaultListLayout(2.f));
         m_mainLayer->addChildAtPosition(m_pairList, Anchor::Center, { 110.f, -25.f });
 
+        this->restoreFormDraft();
+
         auto syncModeLabel = CCLabelBMFont::create("Sync mode", "goldFont.fnt");
         syncModeLabel->setScale(0.45f);
         m_mainLayer->addChildAtPosition(syncModeLabel, Anchor::Center, { 110.f, -108.f });
 
         m_firstInput->setCallback([this](std::string const&) {
             m_firstSearchKey.clear();
+            m_firstResolvedId = 0;
+            m_firstLevelName.clear();
+            m_pendingSave = false;
             this->clearOriginalSuggestion();
             m_firstInfo->setText("Waiting for ID...");
             this->scheduleLookup(true);
         });
         m_secondInput->setCallback([this](std::string const&) {
             m_secondSearchKey.clear();
+            m_secondResolvedId = 0;
+            m_secondLevelName.clear();
+            m_pendingSave = false;
             this->clearOriginalSuggestion();
             m_secondInfo->setText("Waiting for ID...");
             this->scheduleLookup(false);
@@ -603,9 +760,11 @@ protected:
             this,
             menu_selector(LinkProgressPopup::onDeletePair)
         );
-        m_deleteButton->setEnabled(false);
+        m_deleteButton->setEnabled(m_selectedIndex >= 0);
         m_buttonMenu->addChildAtPosition(m_deleteButton, Anchor::Center, { -35.f, -128.f });
 
+        if (!m_firstInput->getString().empty()) this->lookupLevel(true);
+        if (!m_secondInput->getString().empty()) this->lookupLevel(false);
         this->refreshSyncModeButtons();
         this->refreshPairList();
         return true;
@@ -661,22 +820,44 @@ protected:
             }
         }
 
-        LinkedLevelPair pair{ name, firstId, secondId };
-        if (m_selectedIndex >= 0 && static_cast<size_t>(m_selectedIndex) < pairs.size()) {
-            pairs[static_cast<size_t>(m_selectedIndex)] = std::move(pair);
-        } else {
-            pairs.push_back(std::move(pair));
-            m_selectedIndex = static_cast<int>(pairs.size()) - 1;
+        if (!this->hasResolvedLevelNames(firstId, secondId)) {
+            m_pendingSave = true;
+            if (m_firstResolvedId != firstId) this->lookupLevel(true);
+            if (m_secondResolvedId != secondId) this->lookupLevel(false);
+            this->continuePendingSave();
+            return;
         }
-        saveLinkedPairs();
-        m_deleteButton->setEnabled(true);
-        this->refreshPairList();
-        this->lookupLevel(true);
-        this->lookupLevel(false);
-        Notification::create("Level pair saved!", NotificationIcon::Success)->show();
+
+        if (levelNamesDifferSignificantly(m_firstLevelName, m_secondLevelName)) {
+            if (m_confirmationOpen) return;
+            m_confirmationOpen = true;
+            auto popup = createQuickPopup(
+                "Confirm Level Link",
+                "The linked levels may be unrelated. Do you want to link them?",
+                "No",
+                "Yes",
+                [this, name, firstId, secondId](FLAlertLayer*, bool shouldLink) {
+                    m_confirmationOpen = false;
+                    if (shouldLink) this->savePair(name, firstId, secondId);
+                }
+            );
+            if (!popup) {
+                m_confirmationOpen = false;
+                log::error("Could not show the level name mismatch confirmation");
+                FLAlertLayer::create(
+                    "Could Not Confirm Link",
+                    "The level names are very different. Please try saving again.",
+                    "OK"
+                )->show();
+            }
+            return;
+        }
+
+        this->savePair(name, firstId, secondId);
     }
 
     void onClose(CCObject* sender) override {
+        this->rememberFormDraft();
         this->clearLevelManagerDelegate();
         Popup::onClose(sender);
     }
