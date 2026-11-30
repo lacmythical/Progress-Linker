@@ -4,9 +4,11 @@
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/GJSearchObject.hpp>
 #include <Geode/binding/LevelManagerDelegate.hpp>
+#include <Geode/binding/LevelBrowserLayer.hpp>
 #include <Geode/binding/MenuLayer.hpp>
 #include <Geode/binding/PauseLayer.hpp>
 #include <Geode/binding/PlayLayer.hpp>
+#include <Geode/modify/LevelBrowserLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -736,6 +738,40 @@ class $modify(ProgressLinkMenuLayer, MenuLayer) {
         linkMenu->setPosition(CCPointZero);
         linkMenu->addChild(button);
         button->setPosition({ 55.f, winSize.height - 50.f });
+        this->addChild(linkMenu, 100);
+        return true;
+    }
+};
+
+class $modify(ProgressLinkLevelBrowserLayer, LevelBrowserLayer) {
+    void onOpenProgressLinker(CCObject*) {
+        LinkProgressPopup::create()->show();
+    }
+
+    bool init(GJSearchObject* object) {
+        if (!LevelBrowserLayer::init(object)) return false;
+
+        auto sprite = ButtonSprite::create(
+            "Link",
+            "goldFont.fnt",
+            "GJ_button_01.png",
+            0.8f
+        );
+        sprite->setScale(0.58f);
+
+        auto button = CCMenuItemSpriteExtra::create(
+            sprite,
+            this,
+            menu_selector(ProgressLinkLevelBrowserLayer::onOpenProgressLinker)
+        );
+        button->setID("progress-linker-online-button");
+
+        auto winSize = CCDirector::get()->getWinSize();
+        auto linkMenu = CCMenu::create();
+        linkMenu->setID("progress-linker-online-menu");
+        linkMenu->setPosition(CCPointZero);
+        linkMenu->addChild(button);
+        button->setPosition({ winSize.width - 55.f, winSize.height - 50.f });
         this->addChild(linkMenu, 100);
         return true;
     }

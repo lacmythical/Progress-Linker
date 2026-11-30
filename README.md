@@ -6,6 +6,7 @@ find a pair by name, select it to edit, or create and delete pairs. Entering a
 level ID shows its name and creator after an online lookup; an internet
 connection is needed for levels not already saved locally. If a level is a
 copy, the second ID field offers a clickable suggestion for its original level.
+Open the Link popup from either the main menu or the online level browser.
 Choose **Ask on exit** or **Automatic** in the Link popup to set how linked
 progress is synced. The same choice is available in the mod settings.
 

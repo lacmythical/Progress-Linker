@@ -8,7 +8,7 @@
 	},
 	"id": "lacvn.progress-linker",
 	"name": "Progress Linker",
-	"version": "v1.0.2",
+	"version": "v1.0.3",
 	"developer": "LacVN",
 	"description": "Links normal-mode progress across named Geometry Dash level pairs. Intended to support gameplay; do not use it to cheat or gain an unfair advantage. Use responsibly.",
 	"settings": {
