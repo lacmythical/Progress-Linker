@@ -1,6 +1,6 @@
 # Progress Linker
 
-A Geode mod for Geometry Dash PC that mirrors normal-mode best percent and
+A Geode mod for Geometry Dash that mirrors normal-mode best percent and
 completion state across multiple named level pairs. Use the search field to
 find a pair by name, select it to edit, or create and delete pairs. Entering a
 level ID shows its name and creator after an online lookup; an internet
@@ -12,6 +12,11 @@ When saving a pair whose level names differ by more than 40%, the mod asks
 for confirmation before linking them.
 Choose **Ask on exit** or **Automatic** in the Link popup to set how linked
 progress is synced. The same choice is available in the mod settings.
+
+The GitHub Actions workflow builds Windows, macOS (Intel and Apple Silicon),
+iOS, and Android (32-bit and 64-bit) targets. Successful builds verify
+compilation for these targets; in-game behavior still needs testing on each
+platform.
 
 ## Disclaimer
 
